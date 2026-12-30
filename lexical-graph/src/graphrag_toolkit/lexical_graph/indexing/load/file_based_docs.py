@@ -1,77 +1,54 @@
 # Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""File-based document loading utilities."""
-
 import os
 import json
-import pickle
-from pathlib import Path
-from typing import Any, Callable, Iterator, List, Optional
-
-from llama_index.core.schema import BaseNode, TextNode
-from llama_index.core import Document
+import logging
+import zipfile
+from datetime import datetime
+from os.path import join
+from typing import List, Any, Callable, Generator, Optional, Dict
 
 from graphrag_toolkit.lexical_graph.indexing import NodeHandler
-from graphrag_toolkit.lexical_graph.indexing.model import SourceDocument
-from graphrag_toolkit.lexical_graph.tenant_id import TenantId
+from graphrag_toolkit.lexical_graph.indexing.model import SourceDocument, SourceType, source_documents_from_source_types
+from graphrag_toolkit.lexical_graph.indexing.constants import PROPOSITIONS_KEY, TOPICS_KEY, EXTRACTION_STATUS_KEY, EXTRACTION_ERROR_KEY
+from graphrag_toolkit.lexical_graph.utils.id_validation import validate_id_segment
+from graphrag_toolkit.lexical_graph.storage.constants import INDEX_KEY 
 
+from llama_index.core.schema import TextNode, BaseNode
 
+logger = logging.getLogger(__name__)
 def windows_safe_filename(filename: str) -> str:
-    """Make a filename safe for Windows by replacing invalid characters.
-    
-    Windows doesn't allow : in filenames. This replaces : with _
-    and also handles other problematic characters.
-    """
-    # Replace colon with underscore (Windows doesn't allow : in filenames)
-    # Also replace other problematic characters
-    return filename.replace(':', '_').replace('\\', '_').replace('/', '_')
+    """Replace characters that are invalid in Windows filenames."""
+    # Replace colons and ensure path separators are normalized to OS-specific
+    # but we must be careful not to introduce path traversal.
+    # For node IDs, we replace ':' with '_' to avoid Windows filesystem errors.
+    return filename.replace(":", "_")
 
 
 class FileBasedDocs(NodeHandler):
-    """Persist source documents to the filesystem.
-    
-    Each source document is written to a directory named after its source ID,
-    with each node written as a JSON file named after its node ID.
-    """
+    """Handler for file-based document processing.
 
-    def __init__(
-        self,
-        docs_directory: str,
-        collection_id: str,
-        filename_sanitizer: Optional[Callable[[str], str]] = None,
-    ):
-        """Initialize FileBasedDocs.
-        
-        Args:
-            docs_directory: Root directory for document storage
-            collection_id: Collection identifier (subdirectory under docs_directory)
-            filename_sanitizer: Optional function to sanitize filenames for the filesystem.
-                              Defaults to windows_safe_filename for cross-platform compatibility.
-        """
-        self.docs_directory = docs_directory
-        self.collection_id = collection_id
-        self.filename_sanitizer = filename_sanitizer or windows_safe_filename
-        
-        # Create the collection directory
-        self.collection_dir = os.path.join(docs_directory, collection_id)
-        os.makedirs(self.collection_dir, exist_ok=True)
-        """
-        self.docs_directory = docs_directory
-        self.collection_id = collection_id
-        self.filename_sanitizer = filename_sanitizer or windows_safe_filename
-        
-        # Create the collection directory
-        self.collection_dir = os.path.join(docs_directory, collection_id)
-        os.makedirs(self.collection_dir, exist_ok=True)
-        """
-        self.docs_directory = docs_directory
-        self.collection_id = collection_id
-        self.filename_sanitizer = filename_sanitizer or windows_safe_filename
-        
-        # Create the collection directory
-        self.collection_dir = os.path.join(docs_directory, collection_id)
-        os.makedirs(self.collection_dir, exist_ok=True)
+    This class is designed to process and manage source documents stored within a
+    file system. It enables the preparation, reading, filtering, and writing of
+    documents to and from specified directories. It facilitates document handling
+    by utilizing `TextNode` and `SourceDocument` structures, while providing
+    customizable metadata filtering for nodes and their relationships.
+
+    Supports reading from ZIP archives when the ``zip_source`` parameter is
+    provided. This enables cross-platform compatibility for source data that
+    uses characters invalid on Windows (e.g. ``::`` in node IDs).
+
+    Note:
+        On Windows, source IDs and node IDs may contain characters (e.g. `::`)
+        that are invalid in file paths. Use the ``filename_sanitizer`` parameter
+        (e.g. ``windows_safe_filename``) to produce safe filesystem names.
+
+    Attributes:
+        docs_directory (str): The directory path where documents are stored.
+        collection_id (str): The identifier of the document collection. If not
+            provided, a timestamp-based ID is generated.
+        metadata_keys (Optional[List[str]]): A list of allowed metadata keys. Only
             these keys will be retained during metadata filtering.
         filename_sanitizer (Optional[Callable[[str], str]]): An optional callable
             applied to source IDs and node IDs when constructing filesystem paths

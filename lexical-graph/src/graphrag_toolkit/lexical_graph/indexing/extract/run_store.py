@@ -32,7 +32,29 @@ class RunArtifactStore(EncryptedPut):
     def __init__(self,
                  bucket_name:str,
                  key_prefix:str,
-    def run_path(self, *parts: str) -> str:
-        """Build an S3 key path using forward slashes (S3 keys always use /)."""
-        # Use forward slash for S3 keys regardless of platform
-        return '/'.join(part.strip('/') for part in parts if part)
+                 collection_id:str,
+                 s3_encryption_key_id:Optional[str]=None):
+        self.bucket_name = bucket_name
+        self.key_prefix = key_prefix
+        self.collection_id = collection_id
+        self.s3_encryption_key_id = s3_encryption_key_id
+    def run_path(self, run_id: str) -> str:
+        # S3 keys must use forward slashes regardless of OS
+        return f"{self._base_path}/{run_id}".replace("\\", "/")
+
+    def _read_json(self, key:str, s3_client) -> Optional[str]:
+        """
+        The body of one object, or None where there is no such object.
+
+        One exact read rather than a listing and a download: a listing matches
+        on prefix, so a neighbouring key would answer for this one, and the
+        object can go between the two calls.
+        """
+        try:
+            response = s3_client.get_object(Bucket=self.bucket_name, Key=key)
+        except ClientError as e:
+            if e.response.get('Error', {}).get('Code') in MISSING_KEY_CODES:
+                return None
+            raise
+
+        return response['Body'].read().decode('UTF-8')
