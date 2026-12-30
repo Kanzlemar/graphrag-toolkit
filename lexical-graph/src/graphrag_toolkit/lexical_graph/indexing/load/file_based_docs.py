@@ -56,6 +56,14 @@ class FileBasedDocs(NodeHandler):
         # Create the collection directory
         self.collection_dir = os.path.join(docs_directory, collection_id)
         os.makedirs(self.collection_dir, exist_ok=True)
+        """
+        self.docs_directory = docs_directory
+        self.collection_id = collection_id
+        self.filename_sanitizer = filename_sanitizer or windows_safe_filename
+        
+        # Create the collection directory
+        self.collection_dir = os.path.join(docs_directory, collection_id)
+        os.makedirs(self.collection_dir, exist_ok=True)
             these keys will be retained during metadata filtering.
         filename_sanitizer (Optional[Callable[[str], str]]): An optional callable
             applied to source IDs and node IDs when constructing filesystem paths

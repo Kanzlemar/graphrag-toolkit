@@ -32,22 +32,6 @@ class FileSystemTap:
         
         with open(tap_file, 'wb') as f:
             pickle.dump(data, f)
-        (raw_sources_dir, chunks_dir, sources_dir) = self._prepare_output_directories(resolved_output_dir, subdirectory_name, clean)
-
-        self.raw_sources_dir = raw_sources_dir
-        self.chunks_dir = chunks_dir
-        self.sources_dir = sources_dir
-
-    def handle_input_docs(self, docs:Iterable[SourceDocument]) -> Iterable[SourceDocument]:
-        """
-        Processes a collection of source documents, saving their raw textual content and JSON representation
-        to specific directories if they contain a reference node.
-
-        Args:
-            docs (Iterable[SourceDocument]): A collection of source documents to be processed. Each document
-                may contain a reference node used to extract the document's content and convert it to a JSON
-                format.
-
         Returns:
             Iterable[SourceDocument]: The original collection of source documents after processing.
         """

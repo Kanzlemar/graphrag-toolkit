@@ -41,10 +41,3 @@ class RunArtifactStore(EncryptedPut):
         """Build an S3 key path using forward slashes (S3 keys always use /)."""
         # Use forward slash for S3 keys regardless of platform
         return '/'.join(part.strip('/') for part in parts if part)
-            response = s3_client.get_object(Bucket=self.bucket_name, Key=key)
-        except ClientError as e:
-            if e.response.get('Error', {}).get('Code') in MISSING_KEY_CODES:
-                return None
-            raise
-
-        return response['Body'].read().decode('UTF-8')

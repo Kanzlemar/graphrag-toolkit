@@ -23,31 +23,6 @@ class ResumeManager:
     def _build_s3_key(self, *parts: str) -> str:
         """Build an S3 key using forward slashes."""
         return '/'.join(part.strip('/') for part in parts if part)
-    """
-    if for_jsonl:
-        logger.debug('The JSONL format keeps its node ids where a listing cannot reach them')
-        return set()
-
-    if num_threads is None:
-        num_threads = GraphRAGConfig.extraction_num_threads_per_worker
-
-    collection_path = join(key_prefix, collection_id, '')
-    staged = set()
-    comparisons = deque()
-
-    def compare(source_id, chunk_keys, marker_keys):
-        source_doc_prefix = join(collection_path, source_id, '')
-        chunk_ids = [chunk_id_from_key(key, source_doc_prefix) for key in chunk_keys]
-        try:
-            return source_id, is_complete(chunk_ids, marker_keys, bucket_name, s3_client)
-        except Exception as e:
-            # A failed read costs only a re-stage, so a throttled GetObject is not fatal.
-            logger.warning(f'Could not read the markers for a source, it will be staged again [source_id: {source_id}, error: {e!s}]')
-            return source_id, False
-
-    def collect_oldest():
-        source_id, complete = comparisons.popleft().result()
-        if complete:
             staged.add(source_id)
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=num_threads) as executor:

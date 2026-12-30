@@ -49,6 +49,7 @@ class CheckpointWriter:
         safe_node_id = self.filename_sanitizer(node_id)
         checkpoint_file = os.path.join(self.checkpoint_dir, f"{safe_node_id}.checkpoint")
         return os.path.exists(checkpoint_file)
+        return os.path.exists(checkpoint_file)
         """
         Checks whether a checkpoint exists for the given node and determines if the node
         should be included or ignored based on this status.

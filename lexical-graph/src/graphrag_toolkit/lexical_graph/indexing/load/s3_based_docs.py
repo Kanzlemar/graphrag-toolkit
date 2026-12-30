@@ -45,10 +45,6 @@ class S3BasedDocs(NodeHandler):
         """Build an S3 key using forward slashes."""
         return '/'.join(part.strip('/') for part in parts if part)
 
-# Joins node ids before hashing them. Without a separator ['ab', 'c'] and
-# ['a', 'bc'] hash alike.
-_NODE_ID_DELIMITER = '\x00'
-
 
 def node_ids_hash(node_ids) -> str:
     """A hash over node ids, independent of the order they arrive in."""

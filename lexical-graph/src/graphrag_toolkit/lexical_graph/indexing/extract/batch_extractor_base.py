@@ -40,14 +40,6 @@ logger = logging.getLogger(__name__)
         # Use forward slash for S3 keys regardless of platform
         input_key = '/'.join(part.strip('/') for part in [self.batch_config.key_prefix, 'inputs', f'{run_id}.jsonl'] if part)
         output_prefix = '/'.join(part.strip('/') for part in [self.batch_config.key_prefix, 'outputs', run_id] if part)
-    prompt_template:str = Field(description='Prompt template')
-    source_metadata_field:Optional[str] = Field(description='Metadata field from which to extract propositions')
-    batch_inference_dir:str = Field(description='Directory for batch inputs and outputs')
-    description:str = Field(description='Description')
-    manifest_store:Optional[Any] = Field(
-        default=None,
-        description='Where this run records what it did with each partition. None for a run that keeps no record'
-    )
     # Declared here rather than on each subclass: both batch extractors compose
     # it into self.prompt_template the same way, and the field has to exist on
     # the model before either can be constructed with it.
@@ -417,6 +409,14 @@ logger = logging.getLogger(__name__)
             for node in nodes:
                 # Use windows_safe_filename to ensure the node ID can be used as a filename on Windows
                 safe_node_id = windows_safe_filename(node.node_id)
+    def _process_nodes(self, nodes: List[BaseNode], **kwargs) -> Iterator[BaseNode]:
+        """Process nodes, saving each to a temp file with a Windows-safe filename."""
+        from graphrag_toolkit.lexical_graph.indexing.load.file_based_docs import windows_safe_filename
+        
+        with tempfile.TemporaryDirectory() as temp_dir:
+            for node in nodes:
+                # Use windows_safe_filename to ensure the node ID can be used as a filename on Windows
+                safe_node_id = windows_safe_filename(node.node_id)
                 temp_file = os.path.join(temp_dir, f"{safe_node_id}.json")
                 
                 # Save node to temp file
@@ -425,29 +425,6 @@ logger = logging.getLogger(__name__)
                 
                 # Process the node (existing logic)
                 yield self._process_single_node(node, temp_file, **kwargs)
-            node_file_paths[node_output_path] = None
-
-        nodes = None
-
-        results_generators = []
-
-        if len(node_file_paths.keys()) < BEDROCK_MIN_BATCH_SIZE:
-
-            logger.warning(f'[{self.description} batch] Not enough records to run batch extraction. List of nodes contains fewer records ({len(node_file_paths.keys())}) than the minimum required by Bedrock ({BEDROCK_MIN_BATCH_SIZE}), so running non-batch extractor instead.')
-            results_generators.append(self._to_results_generator(self._run_non_batch_extractor(self._get_nodes_from_temp_dir(node_file_paths.keys()))))
-
-        else:
-
-            s3_client = GraphRAGConfig.s3
-            bedrock_client = GraphRAGConfig.bedrock
-
-            # 1 - Split nodes into batches (if needed)
-            node_file_path_batches = split_nodes(list(node_file_paths.keys()), self.batch_config.max_batch_size)
-            logger.debug(f'[{self.description} batch] Split nodes into batches [num_batches: {len(node_file_path_batches)}, sizes: {[len(b) for b in node_file_path_batches]}]')
-
-            # 2 - Process batches concurrently
-            futures = []
-            try:
                 with ThreadPoolExecutor(max_workers=self.batch_config.max_num_concurrent_batches) as executor:
 
                     try:
