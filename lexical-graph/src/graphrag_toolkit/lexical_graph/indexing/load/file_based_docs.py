@@ -20,10 +20,8 @@ from llama_index.core.schema import TextNode, BaseNode
 logger = logging.getLogger(__name__)
 def windows_safe_filename(filename: str) -> str:
     """Replace characters that are invalid in Windows filenames."""
-    # Replace colons and ensure path separators are normalized to OS-specific
-    # but we must be careful not to introduce path traversal.
-    # For node IDs, we replace ':' with '_' to avoid Windows filesystem errors.
-    return filename.replace(":", "_")
+    # Replace colons and ensure path separators are normalized to forward slashes
+    return filename.replace(":", "_").replace("\\", "/")
 
 
 class FileBasedDocs(NodeHandler):

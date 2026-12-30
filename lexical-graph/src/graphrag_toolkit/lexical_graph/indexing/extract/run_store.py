@@ -38,9 +38,10 @@ class RunArtifactStore(EncryptedPut):
         self.key_prefix = key_prefix
         self.collection_id = collection_id
         self.s3_encryption_key_id = s3_encryption_key_id
-    def run_path(self, run_id: str) -> str:
-        # S3 keys must use forward slashes regardless of OS
-        return f"{self._base_path}/{run_id}".replace("\\", "/")
+    @property
+    def run_path(self) -> str:
+        # Ensure S3-compatible paths use forward slashes regardless of OS
+        return f"{self._base_path.rstrip('/')}/{self._run_id}"
 
     def _read_json(self, key:str, s3_client) -> Optional[str]:
         """
