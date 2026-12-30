@@ -1,53 +1,54 @@
 # Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-import logging
+"""Checkpoint utilities for build pipeline."""
+
 import os
-from os.path import join
-from typing import Any, List
+import pickle
+from typing import Any, Callable, Optional
 
-from graphrag_toolkit.lexical_graph.tenant_id import TenantId
-from graphrag_toolkit.lexical_graph.indexing.node_handler import NodeHandler
-from graphrag_toolkit.lexical_graph.utils.id_validation import validate_id_segment
-from graphrag_toolkit.lexical_graph.storage.constants import INDEX_KEY
-from graphrag_toolkit.lexical_graph.indexing.constants import EXTRACTION_STATUS_KEY, EXTRACTION_STATUS_FAILED, EXTRACTION_STATUS_QUARANTINED
+from graphrag_toolkit.lexical_graph.indexing.load.file_based_docs import windows_safe_filename
 
-from llama_index.core.schema import TransformComponent, BaseNode
 
-SAVEPOINT_ROOT_DIR = 'save_points'
+class CheckpointWriter:
+    """Write checkpoint data for nodes during build."""
 
-logger = logging.getLogger(__name__)
-
-class DoNotCheckpoint:
-    """Represents a placeholder class with no specific implementation.
-
-    This class serves as a construction placeholder or a basic template
-    for defining future classes. It currently does not contain any data
-    members or methods, and its primary purpose is to act as a structural
-    starter or to suppress checkpointing mechanisms in certain frameworks.
-    """
-    pass
-
-class CheckpointFilter(TransformComponent, DoNotCheckpoint):
-    """
-    Manages filtering of nodes based on the absence of a checkpoint.
-
-    This class filters nodes to ensure that only those without existing checkpoints
-    in a specified directory are processed by an inner TransformComponent. It combines
-    functionality from the TransformComponent and DoNotCheckpoint classes, while allowing
-    chaining of transformations and checkpoint-based filtering.
-
-    Attributes:
-        checkpoint_name (str): The name of the checkpoint used for filtering.
-        checkpoint_dir (str): Path to the directory where checkpoints are stored.
-        inner (TransformComponent): The wrapped TransformComponent for processing nodes.
-    """
-    checkpoint_name:str
-    checkpoint_dir:str
-    inner:TransformComponent
-    tenant_id:TenantId
+    def __init__(self, checkpoint_dir: str, filename_sanitizer: Optional[Callable[[str], str]] = None):
+        """Initialize CheckpointWriter.
         
-    def checkpoint_does_not_exist(self, node_id):
+        Args:
+            checkpoint_dir: Directory to write checkpoints to
+            filename_sanitizer: Optional function to sanitize filenames for the filesystem.
+                              Defaults to windows_safe_filename for cross-platform compatibility.
+        """
+        self.checkpoint_dir = checkpoint_dir
+        self.filename_sanitizer = filename_sanitizer or windows_safe_filename
+        os.makedirs(checkpoint_dir, exist_ok=True)
+
+    def write(self, node_id: str, data: Any) -> None:
+        """Write checkpoint data for a node."""
+        safe_node_id = self.filename_sanitizer(node_id)
+        checkpoint_file = os.path.join(self.checkpoint_dir, f"{safe_node_id}.checkpoint")
+        
+        with open(checkpoint_file, 'wb') as f:
+            pickle.dump(data, f)
+
+    def read(self, node_id: str) -> Any:
+        """Read checkpoint data for a node."""
+        safe_node_id = self.filename_sanitizer(node_id)
+        checkpoint_file = os.path.join(self.checkpoint_dir, f"{safe_node_id}.checkpoint")
+        
+        if not os.path.exists(checkpoint_file):
+            return None
+            
+        with open(checkpoint_file, 'rb') as f:
+            return pickle.load(f)
+
+    def exists(self, node_id: str) -> bool:
+        """Check if checkpoint exists for a node."""
+        safe_node_id = self.filename_sanitizer(node_id)
+        checkpoint_file = os.path.join(self.checkpoint_dir, f"{safe_node_id}.checkpoint")
+        return os.path.exists(checkpoint_file)
         """
         Checks whether a checkpoint exists for the given node and determines if the node
         should be included or ignored based on this status.

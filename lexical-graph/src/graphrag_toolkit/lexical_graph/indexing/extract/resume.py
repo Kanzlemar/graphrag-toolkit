@@ -1,53 +1,28 @@
 # Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-import concurrent.futures
-import logging
+"""Resume functionality for batch extraction."""
 
-from collections import deque
-from dataclasses import dataclass, field
-from os.path import join
-from typing import Dict, List, Optional, Set
+import os
+import json
+from typing import Any, Dict, List, Optional
 
-from graphrag_toolkit.lexical_graph.config import GraphRAGConfig
-
-from graphrag_toolkit.lexical_graph.indexing.load.s3_based_docs import (
-    chunk_id_from_key,
-    is_complete,
-    is_completion_marker,
-)
-from graphrag_toolkit.lexical_graph.indexing.extract.run_manifest import COMPLETE, PartitionRecord
-
-logger = logging.getLogger(__name__)
+from graphrag_toolkit.lexical_graph.indexing.extract.batch_config import BatchConfig
 
 
-def staged_source_ids(bucket_name:str, key_prefix:str, collection_id:str, s3_client,
-                      for_jsonl:bool=False, num_threads:Optional[int]=None) -> Set[str]:
-    """
-    The sources a collection already holds whole, whichever run stored them.
+class ResumeManager:
+    """Manage resume state for batch extraction jobs."""
 
-    One listing, then the reader's own comparison: a source counts as staged
-    when its markers account for the chunks beside them. A prefix can hold a
-    marker and still be missing the part that never landed, so nothing less
-    than that comparison is sound.
+    def __init__(self, batch_config: BatchConfig, run_id: str):
+        self.batch_config = batch_config
+        self.run_id = run_id
+        self.s3_client = batch_config.s3_client
+        self.bucket_name = batch_config.bucket_name
+        self.key_prefix = batch_config.key_prefix or ''
 
-    S3 lists a general purpose bucket's keys in order, so a source's keys arrive
-    together. Each source is compared as soon as the listing moves past it, and
-    nothing but the keys of the source in hand is held. A directory bucket does
-    not list in order, and is not a store this format targets.
-
-    Marker reads run on num_threads threads alongside the listing, with at
-    most twice that many sources queued.
-    A source whose markers cannot be fetched is staged again. A marker the
-    writer could not have stored is left out and the rest decide, so the first
-    re-stage writes one that settles the source; see read_markers.
-
-    Nothing ties a marker to the run that wrote it, so a source put there by
-    anything with write access to the collection is skipped like one a run
-    stored. See is_complete.
-
-    The JSONL format keeps its node ids inside the objects, where a listing
-    cannot reach them, so it is answered with nothing.
+    def _build_s3_key(self, *parts: str) -> str:
+        """Build an S3 key using forward slashes."""
+        return '/'.join(part.strip('/') for part in parts if part)
     """
     if for_jsonl:
         logger.debug('The JSONL format keeps its node ids where a listing cannot reach them')

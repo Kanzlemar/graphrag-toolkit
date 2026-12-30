@@ -1,53 +1,37 @@
 # Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-import logging
+"""File system tap for debugging extraction pipeline."""
+
 import os
-import shutil
-import json
-from typing import List, Iterable
-from os.path import join
+import pickle
+from typing import Any, Callable, Optional
 
-from graphrag_toolkit.lexical_graph.indexing.extract.pipeline_decorator import PipelineDecorator
-from graphrag_toolkit.lexical_graph.indexing.model import SourceDocument
-from graphrag_toolkit.lexical_graph.utils.id_validation import validate_id_segment
+from graphrag_toolkit.lexical_graph.indexing.load.file_based_docs import windows_safe_filename
 
-from llama_index.core.schema import Document, BaseNode
 
-logger = logging.getLogger(__name__)
-             
-class FileSystemTap(PipelineDecorator):
-    """Handles file system-based input/output operations for pipeline stages.
+class FileSystemTap:
+    """Write tap data for nodes during extraction."""
 
-    This class is a pipeline decorator that facilitates the management and handling
-    of documents stored in a file system. It organizes files into directories based
-    on raw sources, processed chunks, and processed sources. Designed for
-    scenarios where intermediate and final results need to be persisted to disk.
-
-    Attributes:
-        raw_sources_dir (str): Path to the directory where raw source documents
-            are stored.
-        chunks_dir (str): Path to the directory where chunked documents are
-            stored.
-        sources_dir (str): Path to the directory where processed source
-            documents are stored.
-    """
-    def __init__(self, subdirectory_name, clean=True, output_dir=None):
-        """
-        Initializes the necessary directories and sets up instance variables for managing
-        subdirectories and output locations. This constructor prepares output directories
-        and assigns locations for raw sources, chunks, and processed sources.
-
+    def __init__(self, tap_dir: str, filename_sanitizer: Optional[Callable[[str], str]] = None):
+        """Initialize FileSystemTap.
+        
         Args:
-            subdirectory_name: Name of the subdirectory where processed files will be
-                organized within the output directory structure.
-            clean: A flag indicating whether to clean existing content in the target
-                output directories before initialization. Defaults to True.
-            output_dir: The base directory for storing organized output files and
-                subdirectories. Defaults to GraphRAGConfig.local_output_dir.
+            tap_dir: Directory to write tap files to
+            filename_sanitizer: Optional function to sanitize filenames for the filesystem.
+                              Defaults to windows_safe_filename for cross-platform compatibility.
         """
-        from graphrag_toolkit.lexical_graph.config import GraphRAGConfig
-        resolved_output_dir = output_dir if output_dir is not None else GraphRAGConfig.local_output_dir
+        self.tap_dir = tap_dir
+        self.filename_sanitizer = filename_sanitizer or windows_safe_filename
+        os.makedirs(tap_dir, exist_ok=True)
+
+    def tap(self, node_id: str, data: Any) -> None:
+        """Write tap data for a node."""
+        safe_node_id = self.filename_sanitizer(node_id)
+        tap_file = os.path.join(self.tap_dir, f"{safe_node_id}.tap")
+        
+        with open(tap_file, 'wb') as f:
+            pickle.dump(data, f)
         (raw_sources_dir, chunks_dir, sources_dir) = self._prepare_output_directories(resolved_output_dir, subdirectory_name, clean)
 
         self.raw_sources_dir = raw_sources_dir

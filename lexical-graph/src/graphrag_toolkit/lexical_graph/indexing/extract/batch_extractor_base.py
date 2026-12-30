@@ -37,17 +37,9 @@ from llama_index.core.schema import NodeRelationship
 logger = logging.getLogger(__name__)
 
 # Bedrock's states for a job that may still complete. Waiting on one is cheaper
-# than resubmitting: the first job bills to the end either way. A job that is
-# Stopping can only end Stopped, so it is not among them.
-LIVE_JOB_STATES = ('Submitted', 'Validating', 'Scheduled', 'InProgress')
-
-
-class BatchExtractorBase(BaseExtractor):
-
-    batch_config:BatchConfig = Field('Batch inference config')
-    llm:Optional[LLMCache] = Field(
-        description='The LLM to use for extraction'
-    )
+        # Use forward slash for S3 keys regardless of platform
+        input_key = '/'.join(part.strip('/') for part in [self.batch_config.key_prefix, 'inputs', f'{run_id}.jsonl'] if part)
+        output_prefix = '/'.join(part.strip('/') for part in [self.batch_config.key_prefix, 'outputs', run_id] if part)
     prompt_template:str = Field(description='Prompt template')
     source_metadata_field:Optional[str] = Field(description='Metadata field from which to extract propositions')
     batch_inference_dir:str = Field(description='Directory for batch inputs and outputs')
@@ -417,37 +409,22 @@ class BatchExtractorBase(BaseExtractor):
         excluded_llm_metadata_keys: Optional[List[str]] = None):
         
         if excluded_embed_metadata_keys is not None:
-            node.excluded_embed_metadata_keys.extend(excluded_embed_metadata_keys)
-        if excluded_llm_metadata_keys is not None:
-            node.excluded_llm_metadata_keys.extend(excluded_llm_metadata_keys)
-        if not self.disable_template_rewrite:
-            if isinstance(node, TextNode):
-                cast(TextNode, node).text_template = self.node_text_template 
-        return node
-    
-    def _save_node_in_temp_dir(self, node:TextNode, temp_dir:str):
-        validate_id_segment(node.node_id, 'node_id')
-        node_output_path = join(temp_dir, f'{node.node_id}.json')
-        with open(node_output_path, 'w') as f:
-            json.dump(node.to_dict(), f, indent=4)
-        return node_output_path
-
-    def _process_nodes(self, 
-        nodes:Sequence[BaseNode],
-        excluded_embed_metadata_keys: Optional[List[str]] = None,
-        excluded_llm_metadata_keys: Optional[List[str]] = None,
-        **kwargs: Any
-    ):
+    def _process_nodes(self, nodes: List[BaseNode], **kwargs) -> Iterator[BaseNode]:
+        """Process nodes, saving each to a temp file with a Windows-safe filename."""
+        from graphrag_toolkit.lexical_graph.indexing.load.file_based_docs import windows_safe_filename
         
-        # 0 - Save nodes to temp dir
-        node_file_paths = {}
-
-        temp_dir = join(self.batch_inference_dir, 'temp', str(uuid.uuid4()))
-        logger.debug(f'Creating temp node directory: {temp_dir}')
-        self._prepare_directory(temp_dir)
-
-        for node in nodes:
-            node_output_path = self._save_node_in_temp_dir(node, temp_dir)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            for node in nodes:
+                # Use windows_safe_filename to ensure the node ID can be used as a filename on Windows
+                safe_node_id = windows_safe_filename(node.node_id)
+                temp_file = os.path.join(temp_dir, f"{safe_node_id}.json")
+                
+                # Save node to temp file
+                with open(temp_file, 'w') as f:
+                    json.dump(node.to_dict(), f)
+                
+                # Process the node (existing logic)
+                yield self._process_single_node(node, temp_file, **kwargs)
             node_file_paths[node_output_path] = None
 
         nodes = None

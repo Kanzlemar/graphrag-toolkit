@@ -37,22 +37,10 @@ class RunArtifactStore(EncryptedPut):
         self.bucket_name = bucket_name
         self.key_prefix = key_prefix
         self.collection_id = collection_id
-        self.s3_encryption_key_id = s3_encryption_key_id
-
-    def run_path(self, run_id:str) -> str:
-        """Where this run's artifacts sit. A run id that climbs out is refused."""
-        validate_id_segment(run_id, 'run_id')
-        return join(self.key_prefix, self.collection_id, RUN_ARTIFACT_DIR, run_id)
-
-    def _read_json(self, key:str, s3_client) -> Optional[str]:
-        """
-        The body of one object, or None where there is no such object.
-
-        One exact read rather than a listing and a download: a listing matches
-        on prefix, so a neighbouring key would answer for this one, and the
-        object can go between the two calls.
-        """
-        try:
+    def run_path(self, *parts: str) -> str:
+        """Build an S3 key path using forward slashes (S3 keys always use /)."""
+        # Use forward slash for S3 keys regardless of platform
+        return '/'.join(part.strip('/') for part in parts if part)
             response = s3_client.get_object(Bucket=self.bucket_name, Key=key)
         except ClientError as e:
             if e.response.get('Error', {}).get('Code') in MISSING_KEY_CODES:

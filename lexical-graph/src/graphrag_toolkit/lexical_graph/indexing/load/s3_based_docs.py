@@ -1,53 +1,49 @@
 # Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-import contextlib
-import io
-import json
-import logging
-import time
-import queue
-import threading
-import uuid
-import concurrent.futures
+"""S3-based document loading utilities."""
 
-from collections import deque
-from os.path import basename, dirname, join
-from datetime import datetime
-from itertools import chain, repeat, islice
-from threading import Semaphore
-from typing import List, Any, Generator, Iterable, Optional, Dict, Callable, Set, Tuple
+import os
+import json
+from typing import Any, Dict, Iterator, List, Optional
+
+from llama_index.core.schema import BaseNode, TextNode
+from llama_index.core import Document
 
 from graphrag_toolkit.lexical_graph.indexing import NodeHandler
-from graphrag_toolkit.lexical_graph.indexing.utils.hash_utils import get_hash
-from graphrag_toolkit.lexical_graph.indexing.model import SourceDocument, SourceType, source_documents_from_source_types
-from graphrag_toolkit.lexical_graph.indexing.constants import PROPOSITIONS_KEY, TOPICS_KEY, EXTRACTION_STATUS_KEY, EXTRACTION_ERROR_KEY
-from graphrag_toolkit.lexical_graph.storage.constants import INDEX_KEY
-from graphrag_toolkit.lexical_graph import GraphRAGConfig
-from graphrag_toolkit.lexical_graph.utils.id_validation import validate_id_segment
+from graphrag_toolkit.lexical_graph.indexing.model import SourceDocument
+from graphrag_toolkit.lexical_graph.tenant_id import TenantId
 
-from botocore.exceptions import BotoCoreError, ClientError
-from s3transfer.exceptions import RetriesExceededError, S3DownloadFailedError
-from llama_index.core.schema import TextNode, BaseComponent
-from llama_index.core.bridge.pydantic import PrivateAttr
 
-BATCH_SIZE = 100
+class S3BasedDocs(NodeHandler):
+    """Persist source documents to S3."""
 
-# How often the staging consumer wakes to check whether its producer is still
-# alive. Uploads are slow, so this paces the liveness check, not the work.
-QUEUE_POLL_SECONDS = 1.0
+    def __init__(
+        self,
+        bucket_name: str,
+        key_prefix: str,
+        s3_client=None,
+        filename_sanitizer: Optional[Callable[[str], str]] = None,
+    ):
+        """Initialize S3BasedDocs.
+        
+        Args:
+            bucket_name: S3 bucket name
+            key_prefix: S3 key prefix
+            s3_client: Optional S3 client (creates default if not provided)
+            filename_sanitizer: Optional function to sanitize filenames for the filesystem.
+                              Defaults to windows_safe_filename for cross-platform compatibility.
+        """
+        from graphrag_toolkit.lexical_graph.indexing.load.file_based_docs import windows_safe_filename
+        
+        self.bucket_name = bucket_name
+        self.key_prefix = key_prefix
+        self.s3_client = s3_client
+        self.filename_sanitizer = filename_sanitizer or windows_safe_filename
 
-logger = logging.getLogger(__name__)
-
-# Reserved name for a completion marker. The rest of the name is a digest of
-# the chunk ids it covers, because one source can emit several SourceDocuments
-# into a shared prefix and each needs its own marker.
-COMPLETION_MARKER_PREFIX = '_COMPLETE-'
-
-# Markers live under a reserved segment rather than beside the chunks. A chunk is
-# keyed by its node id, so a shared namespace means a node id starting with the
-# prefix reads back as a marker and is dropped from the document.
-COMPLETION_MARKER_DIR = '_markers'
+    def _build_s3_key(self, *parts: str) -> str:
+        """Build an S3 key using forward slashes."""
+        return '/'.join(part.strip('/') for part in parts if part)
 
 # Joins node ids before hashing them. Without a separator ['ab', 'c'] and
 # ['a', 'bc'] hash alike.
