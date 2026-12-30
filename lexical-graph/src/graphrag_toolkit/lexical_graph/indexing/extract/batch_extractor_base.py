@@ -40,14 +40,6 @@ logger = logging.getLogger(__name__)
         # Use forward slash for S3 keys regardless of platform
         input_key = '/'.join(part.strip('/') for part in [self.batch_config.key_prefix, 'inputs', f'{run_id}.jsonl'] if part)
         output_prefix = '/'.join(part.strip('/') for part in [self.batch_config.key_prefix, 'outputs', run_id] if part)
-    # Declared here rather than on each subclass: both batch extractors compose
-    # it into self.prompt_template the same way, and the field has to exist on
-    # the model before either can be constructed with it.
-    ontology_constraints:str = Field(
-        default='',
-        description='Rendered ontology vocabulary block, composed into the prompt template at render time'
-    )
-
     @classmethod
     def class_name(cls) -> str:
        return 'BatchExtractorBase'
@@ -417,6 +409,14 @@ logger = logging.getLogger(__name__)
             for node in nodes:
                 # Use windows_safe_filename to ensure the node ID can be used as a filename on Windows
                 safe_node_id = windows_safe_filename(node.node_id)
+    def _process_nodes(self, nodes: List[BaseNode], **kwargs) -> Iterator[BaseNode]:
+        """Process nodes, saving each to a temp file with a Windows-safe filename."""
+        from graphrag_toolkit.lexical_graph.indexing.load.file_based_docs import windows_safe_filename
+        
+        with tempfile.TemporaryDirectory() as temp_dir:
+            for node in nodes:
+                # Use windows_safe_filename to ensure the node ID can be used as a filename on Windows
+                safe_node_id = windows_safe_filename(node.node_id)
                 temp_file = os.path.join(temp_dir, f"{safe_node_id}.json")
                 
                 # Save node to temp file
@@ -425,29 +425,6 @@ logger = logging.getLogger(__name__)
                 
                 # Process the node (existing logic)
                 yield self._process_single_node(node, temp_file, **kwargs)
-                with ThreadPoolExecutor(max_workers=self.batch_config.max_num_concurrent_batches) as executor:
-
-                    try:
-                        futures = [
-                            executor.submit(self._process_single_batch, batch_index, self._get_nodes_from_temp_dir(node_batch), s3_client, bedrock_client)
-                            for batch_index, node_batch in enumerate(node_file_path_batches)
-                        ]
-
-                        # Raises the first failure as it happens, not in submission order.
-                        for future in as_completed(futures):
-                            future.result()
-
-                        results_generators.extend(future.result() for future in futures)
-                    except BaseException:
-                        # Leaving the with block waits for every queued batch unless it is cancelled.
-                        executor.shutdown(wait=False, cancel_futures=True)
-                        raise
-            except BatchJobError as e:
-                if self.manifest_store is not None:
-                    raise
-                # The with block has waited for the running batches, so every future is settled.
-                completed = sum(1 for f in futures if not f.cancelled() and f.exception() is None)
-                raise BatchJobError(
                     f'{e} {completed} of {len(futures)} batches in this worker completed, and other '
                     f'workers may have completed more. Their output was not recorded, so a restart '
                     f'cannot reuse it. Pass run_id and run_plan_store to make a run restartable.'

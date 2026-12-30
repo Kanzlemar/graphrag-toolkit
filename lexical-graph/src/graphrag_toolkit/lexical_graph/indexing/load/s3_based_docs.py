@@ -44,10 +44,6 @@ class S3BasedDocs(NodeHandler):
     def _build_s3_key(self, *parts: str) -> str:
         """Build an S3 key using forward slashes."""
         return '/'.join(part.strip('/') for part in parts if part)
-
-
-def node_ids_hash(node_ids) -> str:
-    """A hash over node ids, independent of the order they arrive in."""
     return get_hash(_NODE_ID_DELIMITER.join(sorted(node_ids)))
 
 

@@ -32,11 +32,6 @@ class RunArtifactStore(EncryptedPut):
     def __init__(self,
                  bucket_name:str,
                  key_prefix:str,
-                 collection_id:str,
-                 s3_encryption_key_id:Optional[str]=None):
-        self.bucket_name = bucket_name
-        self.key_prefix = key_prefix
-        self.collection_id = collection_id
     def run_path(self, *parts: str) -> str:
         """Build an S3 key path using forward slashes (S3 keys always use /)."""
         # Use forward slash for S3 keys regardless of platform

@@ -32,22 +32,6 @@ class FileSystemTap:
         
         with open(tap_file, 'wb') as f:
             pickle.dump(data, f)
-        Returns:
-            Iterable[SourceDocument]: The original collection of source documents after processing.
-        """
-        for doc in docs:
-            if doc.refNode and isinstance(doc.refNode, Document):
-                ref_node = doc.refNode
-                validate_id_segment(ref_node.doc_id, 'doc_id')
-                raw_source_output_path = join(self.raw_sources_dir, ref_node.doc_id)
-                source_output_path = join(self.sources_dir, f'{ref_node.doc_id}.json')
-                with open(raw_source_output_path, 'w') as f:
-                    f.write(ref_node.text)
-                with open(source_output_path, 'w') as f:
-                    f.write(ref_node.to_json())
-        return docs
-    
-    def handle_output_doc(self, doc:SourceDocument) -> SourceDocument:
         """
         Handles the processing and storage of output documents by writing each node's
         data into a separate JSON file in the designated chunks directory.

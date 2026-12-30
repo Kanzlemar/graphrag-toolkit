@@ -23,31 +23,6 @@ class ResumeManager:
     def _build_s3_key(self, *parts: str) -> str:
         """Build an S3 key using forward slashes."""
         return '/'.join(part.strip('/') for part in parts if part)
-            staged.add(source_id)
-
-    with concurrent.futures.ThreadPoolExecutor(max_workers=num_threads) as executor:
-
-        def settle(source_id, chunk_keys, marker_keys):
-            if not (source_id and chunk_keys and marker_keys):
-                return
-            comparisons.append(executor.submit(compare, source_id, chunk_keys, marker_keys))
-            while len(comparisons) > num_threads * 2:
-                collect_oldest()
-
-        current, chunk_keys, marker_keys = None, [], []
-
-        for page in s3_client.get_paginator('list_objects_v2').paginate(
-            Bucket=bucket_name, Prefix=collection_path
-        ):
-            for obj in page.get('Contents', []):
-                key = obj['Key']
-                source_id = key[len(collection_path):].split('/')[0]
-
-                if source_id != current:
-                    settle(current, chunk_keys, marker_keys)
-                    current, chunk_keys, marker_keys = source_id, [], []
-
-                if is_completion_marker(key):
                     marker_keys.append(key)
                 else:
                     chunk_keys.append(key)
